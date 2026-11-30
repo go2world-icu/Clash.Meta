@@ -409,7 +409,7 @@ func (p *autoCloseProxyAdapter) Close() error {
 
 func NewAutoCloseProxyAdapter(adapter ProxyAdapter) ProxyAdapter {
 	proxy := &autoCloseProxyAdapter{
-		ProxyAdapter: adapter,
+		ProxyAdapter: wrapIdleSessions(adapter),
 	}
 	// auto close ProxyAdapter
 	runtime.SetFinalizer(proxy, (*autoCloseProxyAdapter).Close)

@@ -119,14 +119,18 @@ func (f *Fetcher[V]) Update() (V, bool, error) {
 		f.backoff.AddAttempt() // add a failed attempt to backoff
 		return lo.Empty[V](), false, err
 	}
-	return f.loadBuf(buf, hash, f.vehicle.Type() != P.File)
+	return f.loadRefreshedBuf(buf, hash, f.vehicle.Type() != P.File)
 }
 
 func (f *Fetcher[V]) SideUpdate(buf []byte) (V, bool, error) {
-	return f.loadBuf(buf, utils.MakeHash(buf), true)
+	return f.loadRefreshedBuf(buf, utils.MakeHash(buf), true)
 }
 
 func (f *Fetcher[V]) loadBuf(buf []byte, hash utils.HashType, updateFile bool) (V, bool, error) {
+	return f.loadBufWithAdmission(buf, hash, updateFile, nil)
+}
+
+func (f *Fetcher[V]) loadBufWithAdmission(buf []byte, hash utils.HashType, updateFile bool, admit refreshParseAdmission) (V, bool, error) {
 	f.loadBufMutex.Lock()
 	defer f.loadBufMutex.Unlock()
 
@@ -142,6 +146,15 @@ func (f *Fetcher[V]) loadBuf(buf []byte, hash utils.HashType, updateFile bool) (
 
 	if buf == nil { // f.hash has been changed between f.vehicle.Read but should not happen (cause by concurrent)
 		return lo.Empty[V](), true, nil
+	}
+
+	if admit != nil {
+		release, err := admit(buf)
+		if err != nil {
+			f.backoff.AddAttempt()
+			return lo.Empty[V](), false, err
+		}
+		defer release()
 	}
 
 	contents, err := f.parser(buf)

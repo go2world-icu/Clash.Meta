@@ -13,7 +13,6 @@ import (
 	"github.com/metacubex/mihomo/log"
 
 	"github.com/dlclark/regexp2"
-	"golang.org/x/sync/errgroup"
 )
 
 type HealthCheckOption struct {
@@ -139,8 +138,9 @@ func (hc *HealthCheck) round() (uint32, error) {
 	proxies := hc.proxies
 	id := utils.NewUUIDV4().String()
 	log.Debugln("Start New Health Checking {%s}", id)
-	b := new(errgroup.Group)
+	b := hc.newProbeRound(version, len(proxies))
 	b.SetLimit(10)
+	defer b.finish()
 
 	// execute default health check
 	option := &extraOption{filters: nil, expectedStatus: hc.expectedStatus}
@@ -157,7 +157,7 @@ func (hc *HealthCheck) round() (uint32, error) {
 	return version, nil
 }
 
-func (hc *HealthCheck) execute(b *errgroup.Group, proxies []C.Proxy, version uint32, url, uid string, option *extraOption) {
+func (hc *HealthCheck) execute(b *healthProbeRound, proxies []C.Proxy, version uint32, url, uid string, option *extraOption) {
 	url = strings.TrimSpace(url)
 	if len(url) == 0 {
 		log.Debugln("Health Check has been skipped due to testUrl is empty, {%s}", uid)
@@ -190,14 +190,16 @@ func (hc *HealthCheck) execute(b *errgroup.Group, proxies []C.Proxy, version uin
 		}
 
 		p := proxy
-		b.Go(func() error {
+		if !b.Go(func() error {
 			ctx, cancel := context.WithTimeout(hc.ctx, hc.testTimeout())
 			defer cancel()
 			log.Debugln("Health Checking, proxy: %s, url: %s, id: {%s}", p.Name(), url, uid)
 			_, _ = p.URLTest(ctx, url, expectedStatus)
 			log.Debugln("Health Checked, proxy: %s, url: %s, alive: %t, delay: %d ms uid: {%s}", p.Name(), url, p.AliveForTestUrl(url), p.LastDelayForTestUrl(url), uid)
 			return nil
-		})
+		}) {
+			return
+		}
 	}
 }
 

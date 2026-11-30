@@ -628,6 +628,7 @@ func NewResolver(config Config) (rs Resolvers) {
 		if config.DirectFollowPolicy {
 			rs.DirectResolver.policy = r.policy
 		}
+		applyPlatformDirectDNSFallback(rs.DirectResolver, r, config.DirectServer)
 	}
 
 	if len(config.Fallback) != 0 {

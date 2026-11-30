@@ -8,13 +8,18 @@ import (
 	"io"
 
 	"github.com/klauspost/compress/zstd"
+	"github.com/metacubex/mihomo/constant/features"
 )
 
 var MrsMagicBytes = [4]byte{'M', 'R', 'S', 1} // MRSv1
 
 func rulesMrsParse(buf []byte, strategy ruleStrategy) (ruleStrategy, error) {
 	if _strategy, ok := strategy.(mrsRuleStrategy); ok {
-		reader, err := zstd.NewReader(bytes.NewReader(buf))
+		var options []zstd.DOption
+		if features.WithLowMemory {
+			options = append(options, zstd.WithDecoderConcurrency(1), zstd.WithDecoderLowmem(true), zstd.WithDecoderMaxWindow(16<<20))
+		}
+		reader, err := zstd.NewReader(bytes.NewReader(buf), options...)
 		if err != nil {
 			return nil, err
 		}
@@ -57,8 +62,7 @@ func rulesMrsParse(buf []byte, strategy ruleStrategy) (ruleStrategy, error) {
 			return nil, errors.New("length is invalid")
 		}
 		if length > 0 {
-			extra := make([]byte, length)
-			_, err = io.ReadFull(reader, extra)
+			_, err = io.CopyN(io.Discard, reader, length)
 			if err != nil {
 				return nil, err
 			}

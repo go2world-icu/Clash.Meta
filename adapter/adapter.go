@@ -9,12 +9,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/metacubex/mihomo/adapter/outbound"
 	"github.com/metacubex/mihomo/common/atomic"
 	"github.com/metacubex/mihomo/common/queue"
 	"github.com/metacubex/mihomo/common/utils"
 	"github.com/metacubex/mihomo/common/xsync"
 	"github.com/metacubex/mihomo/component/ca"
 	C "github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/constant/features"
 	"github.com/metacubex/mihomo/log"
 
 	"github.com/metacubex/http"
@@ -34,7 +36,7 @@ type internalProxyState struct {
 type Proxy struct {
 	C.ProxyAdapter
 	alive   atomic.Bool
-	history *queue.Queue[C.DelayHistory]
+	history delayHistory
 	extra   xsync.Map[string, *internalProxyState]
 }
 
@@ -66,12 +68,7 @@ func (p *Proxy) ListenPacketContext(ctx context.Context, metadata *C.Metadata) (
 
 // DelayHistory implements C.Proxy
 func (p *Proxy) DelayHistory() []C.DelayHistory {
-	queueM := p.history.Copy()
-	histories := []C.DelayHistory{}
-	for _, item := range queueM {
-		histories = append(histories, item)
-	}
-	return histories
+	return p.history.snapshot()
 }
 
 // DelayHistoryForTestUrl implements C.Proxy
@@ -178,10 +175,7 @@ func (p *Proxy) URLTest(ctx context.Context, url string, expectedStatus utils.In
 		}
 
 		p.alive.Store(alive)
-		p.history.Put(record)
-		if p.history.Len() > defaultHistoriesNum {
-			p.history.Pop()
-		}
+		p.history.record(record)
 
 		state, _ := p.extra.LoadOrStoreFn(url, func() *internalProxyState {
 			return &internalProxyState{
@@ -210,6 +204,9 @@ func (p *Proxy) URLTest(ctx context.Context, url string, expectedStatus utils.In
 		return
 	}
 
+	if features.WithLowMemory {
+		ctx = outbound.WithProbeSession(ctx)
+	}
 	start := time.Now()
 	instance, err := p.DialContext(ctx, &addr)
 	if err != nil {
@@ -290,7 +287,6 @@ func (p *Proxy) URLTest(ctx context.Context, url string, expectedStatus utils.In
 func NewProxy(adapter C.ProxyAdapter) *Proxy {
 	return &Proxy{
 		ProxyAdapter: adapter,
-		history:      queue.New[C.DelayHistory](defaultHistoriesNum),
 		alive:        atomic.NewBool(true),
 	}
 }

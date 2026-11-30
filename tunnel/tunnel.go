@@ -439,13 +439,17 @@ func handleUDPConn(packet C.PacketAdapter) {
 	}
 
 	key := packet.Key()
-	sender, loaded := natTable.GetOrCreate(key, func() C.PacketSender {
+	sender, loaded := getOrAdmitUDPSender(key, func() C.PacketSender {
 		sender := newPacketSender()
 		if sniffingEnable && snifferDispatcher.Enable() {
 			return snifferDispatcher.UDPSniff(packet, sender)
 		}
 		return sender
 	})
+	if sender == nil {
+		packet.Drop()
+		return
+	}
 	if !loaded {
 		dial := func() (C.PacketConn, C.WriteBackProxy, error) {
 			originMetadata := metadata  // save origin metadata
@@ -509,6 +513,11 @@ func handleTCPConn(connCtx C.ConnContext) {
 	defer func(conn net.Conn) {
 		_ = conn.Close()
 	}(connCtx.Conn())
+	release := admitFlow("tcp")
+	if release == nil {
+		return
+	}
+	defer release()
 
 	metadata := connCtx.Metadata()
 	if !metadata.Valid() {

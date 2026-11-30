@@ -14,6 +14,7 @@ type Table struct {
 
 type entry struct {
 	PacketSender    C.PacketSender
+	release         func()
 	LocalUDPConnMap xsync.Map[string, *net.UDPConn]
 	LocalLockMap    xsync.Map[string, *sync.Cond]
 }
@@ -28,7 +29,9 @@ func (t *Table) GetOrCreate(key string, maker func() C.PacketSender) (C.PacketSe
 }
 
 func (t *Table) Delete(key string) {
-	t.mapping.Delete(key)
+	if item, ok := t.mapping.LoadAndDelete(key); ok && item.release != nil {
+		item.release()
+	}
 }
 
 func (t *Table) GetForLocalConn(lAddr, rAddr string) *net.UDPConn {
